@@ -132,7 +132,20 @@ python3 skillsprawl.py --demo               # bundled sample skills
 python3 skillsprawl.py --markdown           # shareable report card
 python3 skillsprawl.py --json               # machine-readable
 python3 skillsprawl.py --fail-over 60       # CI: exit 2 if score > 60
+python3 skillsprawl.py --usage              # + recorded use from local transcripts
+python3 skillsprawl.py --usage --usage-days 180
 ```
+
+## Which skills actually get used?
+
+Size alone is a bad reason to delete a skill — some fire once a month and
+earn their keep. `--usage` scans your local agent transcripts
+(`~/.claude/projects`, nothing leaves your machine) for recorded skill
+invocations and reports, per skill, how often it was used and when it was
+last used. Skills with no recorded use in the window are listed as
+*"check before removing"* with their always-on cost — a prompt to check,
+not proof: they may be monthly, or used in another agent whose transcripts
+aren't scanned.
 
 Also installable: `pipx install .` or `uvx --from . skillsprawl`
 (single-file, Python ≥ 3.9, stdlib only).

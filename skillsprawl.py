@@ -24,7 +24,7 @@ import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 DEFAULT_DIRS = [
     Path.home() / ".claude" / "skills",
@@ -249,7 +249,83 @@ def suggestions(dup_names, near, overlong) -> list[dict]:
     return sorted(out, key=lambda x: -x["saves_tokens_est"])
 
 
-def audit(skills: list[Skill]) -> dict:
+# ---------------------------------------------------------------- usage
+
+def _usage_names(obj, found: list[str]) -> None:
+    """Collect skill names from one transcript record, recursively.
+
+    Claude Code transcripts record skill use as `attributionSkill` on
+    messages and as Skill tool calls (`{"name": "Skill", "input":
+    {"skill": ...}}`). Slash-command invocations appear as
+    `<command-name>/name</command-name>` in user text.
+    """
+    if isinstance(obj, dict):
+        attr = obj.get("attributionSkill")
+        if isinstance(attr, str) and attr:
+            found.append(attr)
+        if obj.get("name") == "Skill" and isinstance(obj.get("input"), dict):
+            skill = obj["input"].get("skill")
+            if isinstance(skill, str) and skill:
+                found.append(skill)
+        for value in obj.values():
+            _usage_names(value, found)
+    elif isinstance(obj, list):
+        for value in obj:
+            _usage_names(value, found)
+    elif isinstance(obj, str):
+        found.extend(re.findall(r"<command-name>/([\w:-]+)</command-name>", obj))
+
+
+def scan_usage(dirs: list[Path], days: int = 90) -> dict:
+    """Count recorded skill invocations in local agent transcripts.
+
+    Returns {skill_name_lower: {"count": n, "last": "YYYY-MM-DD"}} for
+    invocations inside the window. Local files only; nothing is sent
+    anywhere. A skill with no record may still be a once-a-month
+    lifesaver, or used in another agent — absence is a prompt to check,
+    not proof it is safe to delete.
+    """
+    import datetime
+    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+    usage: dict[str, dict] = {}
+    for base in dirs:
+        if not base.is_dir():
+            continue
+        for path in base.rglob("*.jsonl"):
+            try:
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                if "kill" not in line and "command-name" not in line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except (ValueError, TypeError):
+                    continue
+                when = None
+                stamp = record.get("timestamp") if isinstance(record, dict) else None
+                if isinstance(stamp, str):
+                    try:
+                        when = datetime.datetime.fromisoformat(
+                            stamp.replace("Z", "+00:00"))
+                    except ValueError:
+                        when = None
+                if when is not None and when < cutoff:
+                    continue
+                found: list[str] = []
+                _usage_names(record, found)
+                for name in found:
+                    key = name.split(":")[-1].lower()
+                    entry = usage.setdefault(key, {"count": 0, "last": None})
+                    entry["count"] += 1
+                    day = when.date().isoformat() if when else None
+                    if day and (entry["last"] is None or day > entry["last"]):
+                        entry["last"] = day
+    return usage
+
+
+def audit(skills: list[Skill], usage: dict | None = None) -> dict:
     by_name: dict[str, list[Skill]] = defaultdict(list)
     for s in skills:
         if s.name:
@@ -261,8 +337,21 @@ def audit(skills: list[Skill]) -> dict:
     broken = {s.display_name: s.broken_refs() for s in skills}
     broken = {k: v for k, v in broken.items() if v}
     score = sprawl_score(skills, dup_names, near, missing, overlong)
+    never_used = []
+    if usage is not None:
+        never_used = [s for s in skills
+                      if s.name and s.name.lower() not in usage]
+    sugg = suggestions(dup_names, near, overlong)
+    for s in sorted(never_used, key=lambda x: -x.always_on_tokens):
+        sugg.append({
+            "action": f"Check `{s.display_name}` — no recorded use in the "
+                      f"usage window (may be monthly, or used elsewhere)",
+            "skill": s.display_name, "saves_tokens_est": s.always_on_tokens})
+    sugg.sort(key=lambda x: -x["saves_tokens_est"])
     return {
-        "suggestions": suggestions(dup_names, near, overlong),
+        "suggestions": sugg,
+        "usage": usage,
+        "never_used": never_used,
         "skills": skills,
         "count": len(skills),
         "always_on_tokens": sum(s.always_on_tokens for s in skills),
@@ -314,6 +403,21 @@ def render_terminal(r: dict) -> str:
         lines.append("  Broken file references:")
         for name, refs in sorted(r["broken"].items()):
             lines.append(f"    ✗ {name}: {', '.join(refs)}")
+        lines.append("")
+    if r.get("usage") is not None:
+        used = [s for s in r["skills"]
+                if s.name and s.name.lower() in r["usage"]]
+        lines.append(f"  Usage (local transcripts): {len(used)}/{r['count']} "
+                     f"skills recorded as used")
+        for s in sorted(used, key=lambda x: r["usage"][x.name.lower()]["count"])[:5]:
+            u = r["usage"][s.name.lower()]
+            lines.append(f"    · {s.display_name}: {u['count']}×"
+                         + (f", last {u['last']}" if u["last"] else ""))
+        if r["never_used"]:
+            tax = sum(s.always_on_tokens for s in r["never_used"])
+            lines.append(f"    ? {len(r['never_used'])} with no recorded use "
+                         f"(~{tax} tokens/session) — check before removing; "
+                         f"some skills fire once a month")
         lines.append("")
     if r["suggestions"]:
         lines.append("  What to do next (report-only, savings are estimates):")
@@ -371,6 +475,8 @@ def render_json(r: dict) -> str:
         "heaviest": [{"name": s.display_name, "always_on_tokens_est": s.always_on_tokens}
                      for s in r["heaviest"]],
         "suggestions": r["suggestions"],
+        "usage": r.get("usage"),
+        "never_used": [s.display_name for s in r.get("never_used", [])],
     }, indent=2)
 
 
@@ -433,6 +539,13 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true", help="machine-readable JSON")
     ap.add_argument("--fail-over", type=int, metavar="N",
                     help="exit 2 if sprawl score exceeds N (for CI)")
+    ap.add_argument("--usage", action="store_true",
+                    help="also scan local agent transcripts "
+                         "(~/.claude/projects) for recorded skill use")
+    ap.add_argument("--usage-days", type=int, default=90, metavar="N",
+                    help="usage window in days (default 90)")
+    ap.add_argument("--usage-path", action="append", default=[],
+                    help="transcript folder to scan for usage (repeatable)")
     ap.add_argument("--version", action="version", version=f"skillsprawl {__version__}")
     args = ap.parse_args(argv)
 
@@ -452,7 +565,12 @@ def main(argv=None) -> int:
         print("  or: python3 skillsprawl.py --path ~/my-skills", file=sys.stderr)
         return 1
 
-    result = audit(skills)
+    usage = None
+    if args.usage or args.usage_path:
+        usage_dirs = [Path(p).expanduser() for p in args.usage_path] or \
+            [Path.home() / ".claude" / "projects"]
+        usage = scan_usage(usage_dirs, days=args.usage_days)
+    result = audit(skills, usage=usage)
     if args.json:
         print(render_json(result))
     elif args.markdown:

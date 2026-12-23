@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "skillsprawl"
-version = "0.2.0"
+version = "0.3.0"
 description = "How many tokens do your AI skills eat before you type hello? Audit SKILL.md sprawl: always-on token tax, duplicates, near-duplicate descriptions."
 readme = "README.md"
 license = { text = "MIT" }

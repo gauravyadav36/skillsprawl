@@ -157,6 +157,39 @@ class SuggestionTests(unittest.TestCase):
                              len(result["suggestions"]))
 
 
+class UsageTests(unittest.TestCase):
+    def test_scan_usage_and_never_used(self):
+        import datetime
+        now = datetime.datetime.now(datetime.timezone.utc)
+        recent = now.isoformat().replace("+00:00", "Z")
+        old = (now - datetime.timedelta(days=200)).isoformat().replace("+00:00", "Z")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            make_skill(base / "skills", "a", "pdf-tools", "Extract PDF text.")
+            make_skill(base / "skills", "b", "rare-skill", "Fires once a month.")
+            make_skill(base / "skills", "c", "dead-skill", "Never used at all.")
+            proj = base / "projects" / "p1"
+            proj.mkdir(parents=True)
+            records = [
+                {"timestamp": recent, "attributionSkill": "pdf-tools"},
+                {"timestamp": recent, "message": {"content": [
+                    {"type": "tool_use", "name": "Skill",
+                     "input": {"skill": "pdf-tools"}}]}},
+                {"timestamp": old, "attributionSkill": "rare-skill"},
+                {"timestamp": recent, "message": {"content":
+                    "<command-name>/rare-skill</command-name>"}},
+            ]
+            (proj / "s.jsonl").write_text(
+                "\n".join(json.dumps(r) for r in records), encoding="utf-8")
+            usage = ss.scan_usage([base / "projects"], days=90)
+            self.assertEqual(usage["pdf-tools"]["count"], 2)
+            self.assertEqual(usage["rare-skill"]["count"], 1)  # old one excluded
+            result = ss.audit(ss.discover([base / "skills"]), usage=usage)
+            self.assertEqual([s.display_name for s in result["never_used"]],
+                             ["dead-skill"])
+            self.assertIn("no recorded use", ss.render_terminal(result))
+
+
 class CliTests(unittest.TestCase):
     def test_demo_runs_and_json_parses(self):
         self.assertEqual(ss.main(["--demo"]), 0)
