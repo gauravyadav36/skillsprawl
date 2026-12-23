@@ -190,6 +190,29 @@ class UsageTests(unittest.TestCase):
             self.assertIn("no recorded use", ss.render_terminal(result))
 
 
+class CompareTests(unittest.TestCase):
+    def test_save_compare_and_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            make_skill(base / "home1", "a", "pdf", "Extract PDF text.")
+            make_skill(base / "home2", "b", "pdf", "Old copy.")
+            report = base / "before.json"
+            self.assertEqual(ss.main(
+                ["--path", str(base), "--save", str(report)]), 0)
+            data = json.loads(report.read_text())
+            self.assertEqual(len(data["skills"]), 2)
+            self.assertTrue(all("source" in s for s in data["skills"]))
+            # remove the duplicate, compare
+            import shutil
+            shutil.rmtree(base / "home2")
+            result = ss.audit(ss.discover([base]))
+            out = ss.render_compare(data, result)
+            self.assertIn("Before → after", out)
+            self.assertIn("skills         2 → 1 (-1)", out)
+            self.assertEqual(ss.main(
+                ["--path", str(base), "--compare", str(report)]), 0)
+
+
 class CliTests(unittest.TestCase):
     def test_demo_runs_and_json_parses(self):
         self.assertEqual(ss.main(["--demo"]), 0)

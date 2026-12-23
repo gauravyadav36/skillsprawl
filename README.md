@@ -134,7 +134,14 @@ python3 skillsprawl.py --json               # machine-readable
 python3 skillsprawl.py --fail-over 60       # CI: exit 2 if score > 60
 python3 skillsprawl.py --usage              # + recorded use from local transcripts
 python3 skillsprawl.py --usage --usage-days 180
+python3 skillsprawl.py --save before.json   # snapshot today's audit
+python3 skillsprawl.py --compare before.json  # after cleanup: before → after
 ```
+
+Duplicates and the heaviest skills show their source folder, and skills are
+counted per source folder, so the extra copy is easy to find. `--save` +
+`--compare` gives a real before/after (`~6,774 → ~4,100 tokens`) instead of
+a guess.
 
 ## Which skills actually get used?
 

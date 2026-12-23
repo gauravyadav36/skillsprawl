@@ -24,7 +24,7 @@ import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 DEFAULT_DIRS = [
     Path.home() / ".claude" / "skills",
@@ -379,10 +379,18 @@ def render_terminal(r: dict) -> str:
         f"  On-invoke bodies (est.): ~{r['body_tokens']:,} tokens (only when triggered)",
         "",
     ]
+    sources = Counter(str(s.dir.parent) for s in r["skills"])
+    if len(sources) > 1:
+        lines.append("  Skills by source folder:")
+        for folder, n in sources.most_common():
+            lines.append(f"    {n:>3}  {folder}")
+        lines.append("")
     if r["dup_names"]:
         lines.append("  Duplicate names (same skill, multiple homes):")
         for name, group in sorted(r["dup_names"].items()):
             lines.append(f"    ✗ {name} ×{len(group)}")
+            for s in group:
+                lines.append(f"        {s.dir}")
         lines.append("")
     if r["near_dups"]:
         lines.append("  Near-duplicate descriptions — review these pairs:")
@@ -426,7 +434,7 @@ def render_terminal(r: dict) -> str:
         lines.append("")
     lines.append("  Heaviest always-on descriptions (est. tokens):")
     for s in r["heaviest"][:5]:
-        lines.append(f"    {s.always_on_tokens:>5}  {s.display_name}")
+        lines.append(f"    {s.always_on_tokens:>5}  {s.display_name}  ({s.dir})")
     lines += ["", "  Token counts are estimates (chars/4). Report-only — nothing was changed.", ""]
     return "\n".join(lines)
 
@@ -475,9 +483,35 @@ def render_json(r: dict) -> str:
         "heaviest": [{"name": s.display_name, "always_on_tokens_est": s.always_on_tokens}
                      for s in r["heaviest"]],
         "suggestions": r["suggestions"],
+        "skills": [{"name": s.display_name, "source": str(s.dir),
+                    "always_on_tokens_est": s.always_on_tokens}
+                   for s in r["skills"]],
         "usage": r.get("usage"),
         "never_used": [s.display_name for s in r.get("never_used", [])],
     }, indent=2)
+
+
+def render_compare(old: dict, r: dict) -> str:
+    """Before/after delta against a saved JSON report (--save)."""
+    def delta(a, b):
+        return f"{a:,} → {b:,} ({b - a:+,})"
+    old_names = {s["name"] for s in old.get("skills", [])}
+    new_names = {s.display_name for s in r["skills"]}
+    lines = [
+        "",
+        "  Before → after (vs saved report):",
+        f"    always-on tax  ~{delta(old.get('always_on_tokens_est', 0), r['always_on_tokens'])} tokens/session",
+        f"    sprawl score   {delta(old.get('score', 0), r['score'])}/100",
+        f"    skills         {delta(old.get('skill_count', 0), r['count'])}",
+    ]
+    removed = sorted(old_names - new_names)
+    added = sorted(new_names - old_names)
+    if removed:
+        lines.append(f"    removed: {', '.join(removed)}")
+    if added:
+        lines.append(f"    added:   {', '.join(added)}")
+    lines.append("")
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- demo data
@@ -546,6 +580,10 @@ def main(argv=None) -> int:
                     help="usage window in days (default 90)")
     ap.add_argument("--usage-path", action="append", default=[],
                     help="transcript folder to scan for usage (repeatable)")
+    ap.add_argument("--save", metavar="FILE",
+                    help="save this audit as a JSON report for later --compare")
+    ap.add_argument("--compare", metavar="FILE",
+                    help="compare against a saved JSON report (before → after)")
     ap.add_argument("--version", action="version", version=f"skillsprawl {__version__}")
     args = ap.parse_args(argv)
 
@@ -571,6 +609,19 @@ def main(argv=None) -> int:
             [Path.home() / ".claude" / "projects"]
         usage = scan_usage(usage_dirs, days=args.usage_days)
     result = audit(skills, usage=usage)
+    if args.save:
+        Path(args.save).expanduser().write_text(
+            render_json(result) + "\n", encoding="utf-8")
+        print(f"Saved report to {args.save}", file=sys.stderr)
+    if args.compare:
+        try:
+            old = json.loads(Path(args.compare).expanduser()
+                             .read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"Cannot read saved report {args.compare}: {exc}",
+                  file=sys.stderr)
+            return 1
+        print(render_compare(old, result))
     if args.json:
         print(render_json(result))
     elif args.markdown:
