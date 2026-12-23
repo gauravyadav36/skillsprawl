@@ -24,10 +24,11 @@ import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 DEFAULT_DIRS = [
     Path.home() / ".claude" / "skills",
+    Path.home() / ".claude" / "plugins",
     Path.home() / ".agents" / "skills",
     Path.cwd() / ".claude" / "skills",
     Path.cwd() / ".agents" / "skills",
@@ -79,8 +80,17 @@ def parse_frontmatter(text: str) -> tuple[dict, str]:
                 block.append(lines[i].strip())
                 i += 1
             value = " ".join(b for b in block if b)
-        elif len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
+        else:
+            # Plain or quoted scalar continued on indented lines (YAML folds
+            # them into one value). Without this, a wrapped description is
+            # truncated to its first line and the token tax is undercounted.
+            parts = [value]
+            while i < len(lines) and lines[i][:1] in (" ", "\t") and lines[i].strip():
+                parts.append(lines[i].strip())
+                i += 1
+            value = " ".join(p for p in parts if p)
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1].strip()
         fields[key] = value
     return fields, body
 
@@ -99,9 +109,15 @@ class Skill:
         self.body_tokens = est_tokens(body)
 
     def broken_refs(self) -> list[str]:
-        """Relative markdown link/image targets that don't exist on disk."""
+        """Relative markdown link/image targets that don't exist on disk.
+
+        Fenced code blocks and inline code spans are stripped first:
+        example links shown as code are documentation, not references.
+        """
+        body = re.sub(r"```.*?```|~~~.*?~~~", "", self.body, flags=re.S)
+        body = re.sub(r"`[^`\n]*`", "", body)
         broken = []
-        for target in re.findall(r"!?\[[^\]]*\]\(([^)\s]+)\)", self.body):
+        for target in re.findall(r"!?\[[^\]]*\]\(([^)\s]+)\)", body):
             if re.match(r"^(https?://|mailto:|#|data:)", target):
                 continue
             target = target.split("#")[0]
@@ -112,6 +128,7 @@ class Skill:
 
 def discover(paths: list[Path]) -> list[Skill]:
     seen: set[Path] = set()
+    plugin_copies: set[tuple[str, str]] = set()
     skills = []
     for base in paths:
         if not base.is_dir():
@@ -121,7 +138,21 @@ def discover(paths: list[Path]) -> list[Skill]:
             if resolved in seen:
                 continue
             seen.add(resolved)
-            skills.append(Skill(skill_md))
+            # Plugin installs live under ~/.claude/plugins, but that tree
+            # also holds marketplace checkouts (not installed) and cached
+            # older versions of the same plugin. Skip marketplace copies,
+            # and count identical name+description plugin copies once.
+            parts = skill_md.parts
+            in_plugins = ".claude" in parts and "plugins" in parts
+            if in_plugins and "marketplaces" in parts:
+                continue
+            skill = Skill(skill_md)
+            if in_plugins and skill.name:
+                key = (skill.name.lower(), skill.description)
+                if key in plugin_copies:
+                    continue
+                plugin_copies.add(key)
+            skills.append(skill)
     return skills
 
 
@@ -351,7 +382,7 @@ def main(argv=None) -> int:
         description="How many tokens do your AI skills eat before you type hello?")
     ap.add_argument("--path", action="append", default=[],
                     help="folder of SKILL.md files to audit (repeatable). "
-                         "Default: ~/.claude/skills, ~/.agents/skills, ./.claude/skills, ./.agents/skills")
+                         "Default: ~/.claude/skills, ~/.claude/plugins, ~/.agents/skills, ./.claude/skills, ./.agents/skills")
     ap.add_argument("--demo", action="store_true", help="audit bundled sample skills")
     ap.add_argument("--markdown", action="store_true", help="shareable markdown card")
     ap.add_argument("--json", action="store_true", help="machine-readable JSON")

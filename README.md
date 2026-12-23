@@ -10,7 +10,7 @@ one to trigger. skillsprawl audits the whole pile in one command:
 ```bash
 git clone https://github.com/gauravyadav36/skillsprawl
 cd skillsprawl
-python3 skillsprawl.py          # auto-scans ~/.claude/skills, ~/.agents/skills, ./.claude/skills
+python3 skillsprawl.py          # auto-scans ~/.claude/skills, ~/.claude/plugins, ~/.agents/skills, ./.claude/skills
 python3 skillsprawl.py --demo   # no skills yet? bundled sample
 ```
 
@@ -123,6 +123,10 @@ Also installable: `pipx install .` or `uvx --from . skillsprawl`
   overlap, not semantic equivalence. Threshold is conservative (0.50) to
   favour precision; it will miss some true overlaps.
 - It audits `SKILL.md` folders only. Other agent formats are out of scope.
+- Plugin skills under `~/.claude/plugins` are scanned, but enabled/disabled
+  state isn't read from agent settings, so a disabled plugin may still
+  count. Marketplace checkouts are skipped and identical cached copies of
+  the same plugin skill are counted once.
 - It cannot tell you which skills actually trigger in your agent — only what
   the catalog costs and where it overlaps.
 - Report-only by design: no auto-delete, no auto-merge, no LLM judging.

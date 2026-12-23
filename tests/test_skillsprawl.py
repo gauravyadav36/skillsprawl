@@ -30,6 +30,24 @@ class FrontmatterTests(unittest.TestCase):
             "---\nname: demo\ndescription: >\n  Long description\n  over two lines\n---\nBody\n")
         self.assertEqual(fields["description"], "Long description over two lines")
 
+    def test_plain_scalar_continuation_lines(self):
+        # Wrapped plain description: indented lines fold into the value,
+        # otherwise the always-on token tax is undercounted.
+        fields, _ = ss.parse_frontmatter(
+            "---\nname: demo\ndescription: Extract text from PDF files\n"
+            "  and merge, split or convert documents\n  when asked.\n"
+            "version: 1\n---\nBody\n")
+        self.assertEqual(
+            fields["description"],
+            "Extract text from PDF files and merge, split or convert "
+            "documents when asked.")
+        self.assertEqual(fields["version"], "1")
+
+    def test_quoted_scalar_continuation_lines(self):
+        fields, _ = ss.parse_frontmatter(
+            '---\nname: demo\ndescription: "Extract text\n  from PDF files"\n---\nBody\n')
+        self.assertEqual(fields["description"], "Extract text from PDF files")
+
     def test_no_frontmatter(self):
         fields, body = ss.parse_frontmatter("# Just a heading\n")
         self.assertEqual(fields, {})
@@ -86,6 +104,38 @@ class AuditTests(unittest.TestCase):
         skill = ss.discover([self.base])[0]
         self.assertLess(skill.always_on_tokens, 20)
         self.assertGreater(skill.body_tokens, 1000)
+
+
+class BrokenRefTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_code_examples_are_not_refs(self):
+        body = ("# Hi\n\nExample: `[guide](examples/missing.md)`\n\n"
+                "```markdown\n[also example](nope.md)\n```\n\n"
+                "Real: [gone](references/gone.md)\n")
+        make_skill(self.base, "a", "one", "Does things.", body=body)
+        skill = ss.discover([self.base])[0]
+        self.assertEqual(skill.broken_refs(), ["references/gone.md"])
+
+
+class PluginDiscoveryTests(unittest.TestCase):
+    def test_plugin_cache_deduped_marketplace_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            plugins = base / ".claude" / "plugins"
+            make_skill(plugins / "cache" / "mkt" / "plug" / "1.0" / "skills",
+                       "s", "plug-skill", "Does plugin things.")
+            make_skill(plugins / "cache" / "mkt" / "plug" / "0.9" / "skills",
+                       "s", "plug-skill", "Does plugin things.")
+            make_skill(plugins / "marketplaces" / "mkt" / "plug" / "skills",
+                       "s", "plug-skill", "Does plugin things.")
+            skills = ss.discover([plugins])
+            self.assertEqual([s.name for s in skills], ["plug-skill"])
 
 
 class CliTests(unittest.TestCase):

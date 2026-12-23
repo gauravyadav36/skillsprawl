@@ -10,7 +10,7 @@ Yes, this is a skill that tells you you have too many skills.
 Run the auditor (stdlib Python, no API key, report-only — never deletes anything):
 
 ```bash
-python3 skillsprawl.py            # auto-scan ~/.claude/skills, ~/.agents/skills, ./.claude/skills
+python3 skillsprawl.py            # auto-scan ~/.claude/skills, ~/.claude/plugins, ~/.agents/skills, ./.claude/skills
 python3 skillsprawl.py --path ~/my-skills
 python3 skillsprawl.py --demo     # bundled sample
 ```
