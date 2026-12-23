@@ -138,6 +138,25 @@ class PluginDiscoveryTests(unittest.TestCase):
             self.assertEqual([s.name for s in skills], ["plug-skill"])
 
 
+class SuggestionTests(unittest.TestCase):
+    def test_suggestions_with_savings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            make_skill(base, "a", "pdf", "Extract text from PDF files and documents.")
+            make_skill(base, "b", "pdf", "Old copy of the PDF skill here.")
+            make_skill(base, "c", "mega", "x" * 900)
+            result = ss.audit(ss.discover([base]))
+            actions = [s["action"] for s in result["suggestions"]]
+            self.assertTrue(any("extra copy" in a for a in actions))
+            self.assertTrue(any("Shorten `mega`" in a for a in actions))
+            self.assertTrue(all(s["saves_tokens_est"] > 0
+                                for s in result["suggestions"]))
+            self.assertIn("What to do next", ss.render_terminal(result))
+            data = json.loads(ss.render_json(result))
+            self.assertEqual(len(data["suggestions"]),
+                             len(result["suggestions"]))
+
+
 class CliTests(unittest.TestCase):
     def test_demo_runs_and_json_parses(self):
         self.assertEqual(ss.main(["--demo"]), 0)

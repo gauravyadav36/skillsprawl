@@ -53,7 +53,28 @@ Real output on the bundled demo (`--demo`, 13 sample skills):
 
   Broken file references:
     ✗ pdf-tools: references/guide.md
+
+  What to do next (report-only, savings are estimates):
+    → Shorten `mega-skill` to ~500 chars: saves ~44 tokens/session
+    → Merge `pdf-helper` + `pdf-tools` (0.57 similar) into one skill: saves ~23 tokens/session
+    → Merge `deep-research` + `web-research` (0.81 similar) into one skill: saves ~20 tokens/session
+    → Remove 1 extra copy of `pdf-tools`: saves ~9 tokens/session
 ```
+
+## Before / after
+
+The demo pile as found, then the same skills with the suggestions applied
+by hand (merged near-duplicates, removed the extra copy, shortened
+`mega-skill`, described `nameless`, fixed the broken reference).
+Real audit output both times — regenerate with
+`python3 docs/make_before_after.py`:
+
+![Before: 13 skills, score 21/100, ~386 always-on tokens](docs/before.png)
+
+![After: 8 skills, score 1/100, ~153 always-on tokens](docs/after.png)
+
+**~386 → ~153 always-on tokens every session.** skillsprawl itself stays
+report-only — it shows the saving, you make the change.
 
 And on the author's real collection (68 skills accumulated in about a month):
 
