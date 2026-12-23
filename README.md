@@ -8,11 +8,11 @@ your skills are duplicates. Some overlap so much your agent can't tell which
 one to trigger. skillsprawl audits the whole pile in one command:
 
 ```bash
-git clone https://github.com/gauravyadav36/skillsprawl
-cd skillsprawl
-python3 skillsprawl.py          # auto-scans ~/.claude/skills, ~/.claude/plugins, ~/.agents/skills, ./.claude/skills
-python3 skillsprawl.py --demo   # no skills yet? bundled sample
+uvx skillsprawl                 # auto-scans ~/.claude/skills, ~/.claude/plugins, ~/.agents/skills, ./.claude/skills
+uvx skillsprawl --demo          # no skills yet? bundled sample
 ```
+
+Or from source: `git clone https://github.com/gauravyadav36/skillsprawl && cd skillsprawl && python3 skillsprawl.py`
 
 Zero dependencies. No API key. Nothing leaves your machine.
 Report-only — it never deletes, merges or edits your skills.
