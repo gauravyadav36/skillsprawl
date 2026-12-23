@@ -1,0 +1,138 @@
+# 🧶 skillsprawl
+
+**How many tokens do your AI skills eat before you type hello?**
+
+You keep installing agent skills. Every skill's name + description is loaded
+for discovery in *every* session — that part is an always-on tax. Some of
+your skills are duplicates. Some overlap so much your agent can't tell which
+one to trigger. skillsprawl audits the whole pile in one command:
+
+```bash
+git clone https://github.com/gauravyadav36/skillsprawl
+cd skillsprawl
+python3 skillsprawl.py          # auto-scans ~/.claude/skills, ~/.agents/skills, ./.claude/skills
+python3 skillsprawl.py --demo   # no skills yet? bundled sample
+```
+
+Zero dependencies. No API key. Nothing leaves your machine.
+Report-only — it never deletes, merges or edits your skills.
+
+Or tell your agent:
+
+```text
+Install https://github.com/gauravyadav36/skillsprawl, then audit my skills.
+```
+
+Yes, it also ships as a skill. A skill that tells you you have too many skills.
+
+## The audit
+
+Real output on the bundled demo (`--demo`, 13 sample skills):
+
+```text
+  🧶 skillsprawl — 13 skills audited
+  Sprawl score: 21/100  🟢 lean
+
+  Always-on tax (est.): ~386 tokens every session
+  On-invoke bodies (est.): ~1,473 tokens (only when triggered)
+
+  Duplicate names (same skill, multiple homes):
+    ✗ pdf-tools ×2
+
+  Near-duplicate descriptions — review these pairs:
+    ~ deep-research ↔ web-research  (0.81 similar)
+    ~ code-review ↔ pr-reviewer  (0.68 similar)
+    ~ pdf-helper ↔ pdf-tools  (0.57 similar)
+    ~ tweet-writer ↔ x-posts  (0.54 similar)
+
+  Missing name/description (agent can't discover these well):
+    ? nameless
+
+  Overlong descriptions (>500 chars, paid every session):
+    ! mega-skill (674 chars)
+
+  Broken file references:
+    ✗ pdf-tools: references/guide.md
+```
+
+And on the author's real collection (68 skills accumulated in about a month):
+
+```text
+  🧶 skillsprawl — 68 skills audited
+  Sprawl score: 45/100  🟠 sprawling
+  Always-on tax (est.): ~6,774 tokens every session
+```
+
+~6.8k tokens gone before the first prompt. That run is why this exists.
+
+## Always-on vs on-invoke (the honest part)
+
+- **Always-on** = name + description. Your agent reads these to decide what
+  might trigger, so you pay them every session whether the skill fires or not.
+- **On-invoke** = the skill body. You only pay it when the skill triggers.
+
+skillsprawl keeps those separate and never claims bodies load always.
+Token counts are **estimates (chars ÷ 4)**, labelled as estimates in every
+output — good enough to rank and compare, not a billing meter.
+
+## What it checks
+
+| Check | Why it matters |
+|---|---|
+| Always-on token tax | The per-session price of your whole catalog |
+| Duplicate names | Same skill installed in multiple homes |
+| Near-duplicate descriptions (TF-IDF cosine ≥ 0.50) | Overlapping triggers confuse skill routing |
+| Missing name/description | Agent can't discover it reliably |
+| Overlong descriptions (>500 chars) | Bloat you pay every session |
+| Broken relative file references | Skill points at files that no longer exist |
+
+Near-duplicates are shown as *"review these pairs"* with a similarity score —
+never "delete this". Similar descriptions are sometimes intentional variants;
+you decide.
+
+## Sprawl score
+
+0–100, higher = more sprawl. No magic number — the formula:
+
+```text
+always-on tax   min(40, always_on_tokens / 250)     # 10k tokens = 40
+duplicate names 30 × (skills with a duplicated name / total)
+near-duplicates min(15, 3 per pair)
+missing fields  min(10, 2 per skill)
+overlong desc.  min(5, 1 per skill)
+```
+
+## Usage
+
+```bash
+python3 skillsprawl.py                      # auto-discover skill folders
+python3 skillsprawl.py --path ~/my-skills   # audit a specific folder (repeatable)
+python3 skillsprawl.py --demo               # bundled sample skills
+python3 skillsprawl.py --markdown           # shareable report card
+python3 skillsprawl.py --json               # machine-readable
+python3 skillsprawl.py --fail-over 60       # CI: exit 2 if score > 60
+```
+
+Also installable: `pipx install .` or `uvx --from . skillsprawl`
+(single-file, Python ≥ 3.9, stdlib only).
+
+## Honest limitations
+
+- Token counts are chars/4 estimates, not a real tokenizer.
+- Near-duplicate detection is TF-IDF over descriptions — it finds wording
+  overlap, not semantic equivalence. Threshold is conservative (0.50) to
+  favour precision; it will miss some true overlaps.
+- It audits `SKILL.md` folders only. Other agent formats are out of scope.
+- It cannot tell you which skills actually trigger in your agent — only what
+  the catalog costs and where it overlaps.
+- Report-only by design: no auto-delete, no auto-merge, no LLM judging.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## License
+
+MIT

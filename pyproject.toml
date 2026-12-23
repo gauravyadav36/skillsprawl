@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "skillsprawl"
+version = "0.1.0"
+description = "How many tokens do your AI skills eat before you type hello? Audit SKILL.md sprawl: always-on token tax, duplicates, near-duplicate descriptions."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "Gaurav Kumar" }]
+keywords = ["ai-agents", "claude-code", "agent-skills", "tokens", "audit"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.scripts]
+skillsprawl = "skillsprawl:main"
+
+[tool.setuptools]
+py-modules = ["skillsprawl"]
